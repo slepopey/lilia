@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Лилия</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  html, body { margin:0; padding:0; background:#020006; overflow:hidden; height:100%; }
+  canvas { display:block; width:100vw; height:100vh; }
+  #title {
+    position:absolute; top:14px; width:100%; text-align:center;
+    color:#fff2ff; font-family:monospace; font-size:20px; letter-spacing:5px;
+    text-shadow:0 0 10px #ff3fd0, 0 0 25px #ff3fd0, 0 0 45px #9d4dff;
+    opacity:1; pointer-events:none; transition:opacity 2.5s;
+  }
+</style>
+</head>
+<body>
+<div id="title">для тебя</div>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, DPR;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------- Лилия ----------
+const petals = [];
+const NUM_PETALS = 6;
+const SEG_U = 34;
+const SEG_V = 20;
+
+for (let p = 0; p < NUM_PETALS; p++) {
+  const baseAngle = (p / NUM_PETALS) * Math.PI * 2;
+  const pts = [];
+  for (let iu = 0; iu <= SEG_U; iu++) {
+    const u = iu / SEG_U;
+    const width = Math.pow(Math.sin(u * Math.PI), 0.6) * 0.62 + 0.02;
+    const radial = 0.12 + u * 1.15;
+    const curl = Math.pow(u, 1.6) * 0.95;
+    const yBase = -0.22 + Math.sin(u * Math.PI) * 0.3 + Math.pow(u, 2.0) * 0.55;
+
+    for (let iv = 0; iv <= SEG_V; iv++) {
+      const v = iv / SEG_V - 0.5;
+      const lateral = v * width;
+      const vein = Math.exp(-Math.pow(v * 7, 2)) * 0.16;
+
+      const lx = radial * Math.cos(baseAngle) - lateral * Math.sin(baseAngle);
+      const lz = radial * Math.sin(baseAngle) + lateral * Math.cos(baseAngle);
+      const ly = yBase + Math.abs(v) * 0.2 * u + Math.sin(u * Math.PI) * curl * 0.3 + vein;
+
+      const hue = 312 + u * 58;
+      const sat = 50 + u * 50;
+      const lig = 94 - u * 30;
+      pts.push({ x: lx, y: ly, z: lz, hue, sat, lig, u, vein });
+    }
+  }
+  petals.push(pts);
+}
+
+// Тычинки
+const stamens = [];
+for (let s = 0; s < 7; s++) {
+  const a = (s / 7) * Math.PI * 2 + 0.4;
+  const pts = [];
+  for (let k = 0; k <= 14; k++) {
+    const t = k / 14;
+    pts.push({
+      x: Math.cos(a) * t * 0.36,
+      y: 0.02 + t * 0.78,
+      z: Math.sin(a) * t * 0.36,
+      hue: 46 + t * 10, sat: 100, lig: 60 + t * 34, t
+    });
+  }
+  stamens.push(pts);
+}
+
+// Сердцевина
+const corePts = [];
+for (let i = 0; i < 700; i++) {
+  const a = Math.random() * Math.PI * 2;
+  const r = Math.sqrt(Math.random()) * 0.2;
+  corePts.push({
+    x: Math.cos(a) * r,
+    y: -0.06 + Math.random() * 0.18,
+    z: Math.sin(a) * r,
+    hue: 52, sat: 100, lig: 78
+  });
+}
+
+// Искры
+const sparks = [];
+for (let i = 0; i < 220; i++) {
+  sparks.push({
+    x: (Math.random() - 0.5) * 4.2,
+    y: (Math.random() - 0.5) * 3.6,
+    z: (Math.random() - 0.5) * 4.2,
+    vx: (Math.random() - 0.5) * 0.006,
+    vy: (Math.random() - 0.5) * 0.006,
+    vz: (Math.random() - 0.5) * 0.006,
+    phase: Math.random() * Math.PI * 2,
+    hue: 300 + Math.random() * 70
+  });
+}
+
+// Падающие лепестки
+const falling = [];
+for (let i = 0; i < 40; i++) {
+  falling.push({
+    x: Math.random(),
+    y: Math.random() * -1.3,
+    vy: 0.001 + Math.random() * 0.0022,
+    vx: (Math.random() - 0.5) * 0.0012,
+    rot: Math.random() * Math.PI * 2,
+    vr: (Math.random() - 0.5) * 0.04,
+    size: 5 + Math.random() * 7,
+    hue: 316 + Math.random() * 48,
+    delay: Math.random() * 4
+  });
+}
+
+// ---------- Проекция ----------
+function project(x, y, z, yaw, pitch) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  let x1 = x * cy - z * sy;
+  let z1 = x * sy + z * cy;
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  let y1 = y * cp - z1 * sp;
+  let z2 = y * sp + z1 * cp;
+
+  const dist = 3.4;
+  const fov = 3.7;
+  const scale = fov / (dist + z2);
+  return { sx: x1 * scale, sy: y1 * scale, depth: z2, scale };
+}
+
+// ---------- Рендер ----------
+const ASCII = " .':;+*?%#@&$M";
+let time = 0;
+let fade = 0;
+
+function draw() {
+  const cols = Math.floor(W / 7);
+  const rows = Math.floor(H / 10);
+  const zbuf = new Float32Array(cols * rows).fill(1e9);
+  const buf = new Array(cols * rows).fill(null);
+
+  ctx.clearRect(0, 0, W, H);
+
+  const pulse = 0.5 + 0.5 * Math.sin(time * 1.3);
+  const breathe = 1 + Math.sin(time * 0.9) * 0.01;
+
+  // Фон
+  const bg = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.max(W, H));
+  bg.addColorStop(0, `rgba(${55 + pulse*45}, 8, ${50 + pulse*35}, 0.96)`);
+  bg.addColorStop(0.45, 'rgba(18, 3, 26, 0.98)');
+  bg.addColorStop(1, 'rgba(2, 0, 6, 1)');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  const yaw = time * 0.5;
+  const pitch = -0.36 + Math.sin(time * 0.35) * 0.1;
+  const cx = W / 2;
+  const cy = H / 2 - 8;
+  // Возвращённый масштаб 0.30
+  const globalScale = Math.min(W, H) * 0.30 * breathe;
+  const lightDir = { x: 0.4, y: 0.85, z: 0.65 };
+
+  // Свечение позади
+  const glowR = Math.min(W, H) * (0.28 + pulse * 0.04);
+  const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, glowR);
+  glow.addColorStop(0, `hsla(${330 + pulse*22}, 100%, 72%, ${0.55 * (1 - fade)})`);
+  glow.addColorStop(0.35, `hsla(300, 100%, 58%, ${0.32 * (1 - fade)})`);
+  glow.addColorStop(0.7, `hsla(268, 100%, 46%, ${0.12 * (1 - fade)})`);
+  glow.addColorStop(1, 'hsla(255, 100%, 40%, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  function addPoint(x, y, z, hue, sat, lig, boost = 1) {
+    const pr = project(x, y, z, yaw, pitch);
+    const len = Math.hypot(x, y, z) || 1;
+    const nx = x / len, ny = y / len, nz = z / len;
+    let light = Math.max(0.22, nx * lightDir.x + ny * lightDir.y + nz * lightDir.z);
+    light = Math.min(1, light * boost);
+
+    const sx = cx + pr.sx * globalScale;
+    const sy = cy - pr.sy * globalScale;
+    const col = Math.floor(sx / 7);
+    const row = Math.floor(sy / 10);
+    if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+
+    const idx = row * cols + col;
+    if (pr.depth < zbuf[idx]) {
+      zbuf[idx] = pr.depth;
+      buf[idx] = {
+        light,
+        hue, sat,
+        lig: Math.min(100, lig * (0.75 + light * 0.5))
+      };
+    }
+  }
+
+  for (const petal of petals) {
+    for (const p of petal) {
+      addPoint(p.x, p.y, p.z, p.hue, p.sat, p.lig + p.vein * 180, 1.4);
+    }
+  }
+  for (const st of stamens) {
+    for (const p of st) {
+      addPoint(p.x, p.y, p.z, p.hue, p.sat, p.lig, 1.8);
+    }
+  }
+  for (const p of corePts) {
+    addPoint(p.x, p.y, p.z, p.hue, p.sat, p.lig, 1.9);
+  }
+
+  for (const s of sparks) {
+    s.x += s.vx; s.y += s.vy; s.z += s.vz;
+    if (Math.abs(s.x) > 2.2) s.vx *= -1;
+    if (Math.abs(s.y) > 1.9) s.vy *= -1;
+    if (Math.abs(s.z) > 2.2) s.vz *= -1;
+    const tw = 0.5 + 0.5 * Math.sin(time * 3.2 + s.phase);
+    addPoint(s.x, s.y, s.z, s.hue, 100, 68 + tw * 30, 1.0 + tw * 0.8);
+  }
+
+  // Символы
+  ctx.font = 'bold 11px monospace';
+  ctx.textBaseline = 'top';
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const cell = buf[row * cols + col];
+      if (!cell) continue;
+      const li = Math.max(0, Math.min(1, cell.light));
+      const ch = ASCII[Math.floor(li * (ASCII.length - 1))];
+      if (ch === ' ') continue;
+
+      const lig = Math.min(97, cell.lig * (1 - fade * 0.4));
+      const sat = cell.sat * (1 - fade * 0.85);
+      const alpha = Math.min(1, (0.6 + 0.4 * li) * (1 - fade * 0.82));
+      ctx.shadowColor = `hsla(${cell.hue}, 100%, 72%, ${alpha * (1 - fade) * 0.95})`;
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = `hsla(${cell.hue}, ${sat}%, ${lig}%, ${alpha})`;
+      ctx.fillText(ch, col * 7, row * 10);
+    }
+  }
+  ctx.shadowBlur = 0;
+
+  // Ядро
+  const core = project(0, 0.04, 0, yaw, pitch);
+  const cxp = cx + core.sx * globalScale;
+  const cyp = cy - core.sy * globalScale;
+  const coreGlow = ctx.createRadialGradient(cxp, cyp, 0, cxp, cyp, 26);
+  coreGlow.addColorStop(0, `hsla(52, 100%, 95%, ${0.99 * (1 - fade)})`);
+  coreGlow.addColorStop(0.32, `hsla(48, 100%, 74%, ${0.7 * (1 - fade)})`);
+  coreGlow.addColorStop(1, 'hsla(45, 100%, 50%, 0)');
+  ctx.fillStyle = coreGlow;
+  ctx.beginPath();
+  ctx.arc(cxp, cyp, 26, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Падающие лепестки
+  for (const f of falling) {
+    if (time < f.delay) continue;
+    f.y += f.vy;
+    f.x += f.vx;
+    f.rot += f.vr;
+    if (f.y > 1.15) { f.y = -0.15; f.x = Math.random(); }
+    if (f.x < -0.1) f.x = 1.1;
+    if (f.x > 1.1) f.x = -0.1;
+
+    const px = f.x * W;
+    const py = f.y * H;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(f.rot);
+    const a = 0.88 * (1 - fade * 0.8);
+    ctx.fillStyle = `hsla(${f.hue}, 95%, 74%, ${a})`;
+    ctx.shadowColor = `hsla(${f.hue}, 100%, 74%, ${a})`;
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, f.size, f.size * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.shadowBlur = 0;
+
+  time += 0.016;
+  if (time > 8.5) fade = Math.min(1, fade + 0.0038);
+
+  const title = document.getElementById('title');
+  title.style.opacity = Math.max(0, 1 - fade * 1.3);
+
+  requestAnimationFrame(draw);
+}
+
+if (window.Telegram && window.Telegram.WebApp) {
+  window.Telegram.WebApp.ready();
+  window.Telegram.WebApp.expand();
+}
+draw();
+</script>
+</body>
+</html>
